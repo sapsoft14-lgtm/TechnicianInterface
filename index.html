@@ -3999,8 +3999,47 @@ function iedInit() {
         }).catch(() => { endBtnBusy(submitBtn); alertBox.style.background = "rgba(239,71,111,0.2)"; alertBox.style.color = "var(--accent-red)"; alertBox.innerText = "❌ Network error. Please retry."; techQueuePoller = setInterval(pollBundle, BUNDLE_POLL_MS); });
     }
 
+    // ── Front Officer transfer rule ─────────────────────────────────────────
+    // A job may only be transferred to the Front Officer once it is Completed.
+    // Transfers to any other technician are unaffected. The same rule is enforced
+    // on the server (techTransferJob), so this popup is the friendly front line.
+    const FRONT_OFFICE_MARKERS = ['front officer'];   // lowercase substring match on the technician name
+    function isFrontOfficeName(name) {
+        const n = (name || '').toString().trim().toLowerCase();
+        return n !== '' && FRONT_OFFICE_MARKERS.some(m => n.includes(m));
+    }
+    function showFrontOfficeBlockModal(jobNum, status) {
+        const old = document.getElementById('foBlockOverlay');
+        if (old) old.remove();
+        const safeStatus = (status || 'not completed').toString().replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+        const ov = document.createElement('div');
+        ov.id = 'foBlockOverlay';
+        ov.style.cssText = 'position:fixed;inset:0;z-index:100000;display:flex;align-items:center;justify-content:center;background:rgba(2,6,23,.72);padding:16px;';
+        ov.innerHTML = `<div role="alertdialog" aria-modal="true" style="background:var(--bg-card);color:var(--text-main);border:1px solid var(--accent-red);border-radius:18px;max-width:380px;width:100%;padding:24px 22px;text-align:center;box-shadow:0 12px 32px rgba(0,0,0,.4);">
+            <div style="font-size:44px;line-height:1;">⛔</div>
+            <h3 style="margin:10px 0 8px;font-size:18px;color:var(--accent-red);">Complete the job first</h3>
+            <p style="margin:0 0 6px;font-size:14px;line-height:1.5;">Job <strong>#${jobNum}</strong> is currently <strong>${safeStatus}</strong>.</p>
+            <p style="margin:0 0 18px;font-size:14px;line-height:1.5;color:var(--text-muted);">Please don't transfer to the Front Officer without completing the job. Mark it <strong>Completed</strong> first. You can still transfer it to other technicians.</p>
+            <button type="button" id="foBlockOk" style="width:100%;padding:12px;border:0;border-radius:12px;background:var(--accent-red);color:#fff;font-weight:800;font-size:14px;cursor:pointer;">Got it</button>
+        </div>`;
+        const close = () => ov.remove();
+        ov.addEventListener('click', e => { if (e.target === ov) close(); });
+        document.body.appendChild(ov);
+        document.getElementById('foBlockOk').addEventListener('click', close);
+        document.getElementById('foBlockOk').focus();
+    }
+
     function executeTicketHandoverRoute(event, jobNum) {
-        event.preventDefault(); clearInterval(techQueuePoller);
+        event.preventDefault();
+        {
+            const selTech = event.target.getElementsByTagName('select')[1];
+            const job = localJobsMasterArray.find(j => j.jobNum === jobNum);
+            if (selTech && isFrontOfficeName(selTech.value) && (!job || job.status !== 'Completed')) {
+                showFrontOfficeBlockModal(jobNum, job ? job.status : '');
+                return; // blocked — nothing sent to the server, poller untouched
+            }
+        }
+        clearInterval(techQueuePoller);
         const form = event.target; const targetWorkshop = form.getElementsByTagName('select')[0].value; const targetTech = form.getElementsByTagName('select')[1].value; const commentVal = form.getElementsByTagName('textarea')[0].value.trim(); const alertBox = document.getElementById(`msg-${jobNum}`);
         const submitBtn = form.querySelector('button[type="submit"]');
         beginBtnBusy(submitBtn, 'Re-routing...');
