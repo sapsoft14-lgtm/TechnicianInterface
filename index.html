@@ -95,6 +95,16 @@
         .filter-pill.active { background: var(--accent-blue); color: white; border-color: var(--accent-blue); }
         
         /* Job Queue Deck & Containers Layout */
+        /* Queue pagination */
+        .queue-pager { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin:10px 0; font-size:12px; }
+        .queue-pager:empty { display:none; }
+        .qpager-info { color:var(--text-muted); font-weight:600; }
+        .qpager-btns { display:flex; flex-wrap:wrap; gap:5px; align-items:center; }
+        .qpager-btn { min-width:36px; height:36px; padding:0 11px; border:1px solid var(--border-color); background:var(--bg-input); color:var(--text-main); border-radius:10px; font-weight:700; font-size:13px; cursor:pointer; }
+        .qpager-btn.active { background:var(--accent-blue); border-color:var(--accent-blue); color:#fff; cursor:default; }
+        .qpager-btn:disabled { opacity:.4; cursor:not-allowed; }
+        .qpager-btn.active:disabled { opacity:1; }
+        .qpager-gap { color:var(--text-muted); padding:0 2px; }
         .queue-scroll-container { display: flex; flex-direction: column; gap: 12px; width: 100%; min-width: 0; }
         .job-card { background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 12px; overflow: hidden; width: 100%; display: block; transition: border-color 0.2s, box-shadow 0.2s; }
         .job-card:hover { box-shadow: 0 6px 18px rgba(0,0,0,0.16); }
@@ -891,7 +901,9 @@
                     <div style="font-size:13px; color:var(--text-muted);">Active Items in View: <span id="visibleJobsCount">0</span> cards</div>
                     <button class="btn-refresh-queue" onclick="manualJobQueueRefreshTrigger()">🔄 Refresh Task Queue</button>
                 </div>
+                <div class="queue-pager" id="queuePagerTop"></div>
                 <div id="queueContainer" class="queue-scroll-container"></div>
+                <div class="queue-pager" id="queuePagerBottom"></div>
             </div>
         </div>
     </div>
@@ -1197,24 +1209,11 @@
     let openSubTabStateTracker = {};
     let leaderboardCache = []; let myStatsCache = null; let kudosFeedCache = []; let activeTeamTab = 'mystats';
 
+    // Default is NO date restriction (show all jobs). Technicians can still pick
+    // a From/To range manually; "Reset Filters" clears it back to empty.
     function setDefaultDateConstraints() {
-        const today = new Date();
-        const y = today.getFullYear();
-        const m = today.getMonth();
-        const firstDay = new Date(y, m, -90);
-        const lastDay = new Date(y, m + 1, 0);
-        
-        const formatDateString = (d) => {
-            let month = '' + (d.getMonth() + 1);
-            let day = '' + d.getDate();
-            let year = d.getFullYear();
-            if (month.length < 2) month = '0' + month;
-            if (day.length < 2) day = '0' + day;
-            return [year, month, day].join('-');
-        };
-
-        document.getElementById('filterStartDate').value = formatDateString(firstDay);
-        document.getElementById('filterEndDate').value = formatDateString(lastDay);
+        document.getElementById('filterStartDate').value = '';
+        document.getElementById('filterEndDate').value = '';
     }
 
     // ── Persist login across page refresh ───────────────────────────────────
@@ -1655,6 +1654,34 @@
         evaluateFilterPipeline();
     }
 
+    // ── Queue pagination (50 cards per page) ────────────────────────────────
+    const QUEUE_PAGE_SIZE = 50;
+    let queuePage = 1;
+    let queueFilterSig = '';
+    function goQueuePage(p) {
+        queuePage = p;
+        evaluateFilterPipeline();
+        const top = document.getElementById('queuePagerTop');
+        if (top) top.scrollIntoView({ block: 'start' });
+    }
+    function buildQueuePager(total, page, pages) {
+        if (total <= QUEUE_PAGE_SIZE) return '';
+        const from = (page - 1) * QUEUE_PAGE_SIZE + 1;
+        const to = Math.min(page * QUEUE_PAGE_SIZE, total);
+        const nums = [];
+        for (let i = 1; i <= pages; i++) {
+            if (i === 1 || i === pages || Math.abs(i - page) <= 1) nums.push(i);
+            else if (nums[nums.length - 1] !== '…') nums.push('…');
+        }
+        const numBtn = (n) => `<button type="button" class="qpager-btn ${n === page ? 'active' : ''}" onclick="goQueuePage(${n})" ${n === page ? 'disabled' : ''}>${n}</button>`;
+        return `<div class="qpager-info">Showing ${from}–${to} of ${total} · Page ${page}/${pages}</div>
+            <div class="qpager-btns">
+                <button type="button" class="qpager-btn" onclick="goQueuePage(${page - 1})" ${page <= 1 ? 'disabled' : ''}>‹ Prev</button>
+                ${nums.map(n => n === '…' ? '<span class="qpager-gap">…</span>' : numBtn(n)).join('')}
+                <button type="button" class="qpager-btn" onclick="goQueuePage(${page + 1})" ${page >= pages ? 'disabled' : ''}>Next ›</button>
+            </div>`;
+    }
+
     function evaluateFilterPipeline() {
         const query = searchIsAutofilled ? '' : document.getElementById('searchBarInput').value.toLowerCase().trim();
         const startVal = document.getElementById('filterStartDate').value;
@@ -1758,7 +1785,18 @@
         });
 
         if (typeof urgentPrioritize === 'function') filtered = urgentPrioritize(filtered); // urgent orders first, in rank order
-        document.getElementById('visibleJobsCount').innerText = filtered.length;
+        // Pagination: a filter/sort change returns to page 1; background polls keep the current page.
+        const queueSig = [query, startVal, endVal, currentSelectedStatusFilter, sortOrder].join('|');
+        if (queueSig !== queueFilterSig) { queueFilterSig = queueSig; queuePage = 1; }
+        const queueTotal = filtered.length;
+        const queuePages = Math.max(1, Math.ceil(queueTotal / QUEUE_PAGE_SIZE));
+        if (queuePage > queuePages) queuePage = queuePages;
+        if (queuePage < 1) queuePage = 1;
+        filtered = filtered.slice((queuePage - 1) * QUEUE_PAGE_SIZE, queuePage * QUEUE_PAGE_SIZE);
+        const queuePagerHtml = buildQueuePager(queueTotal, queuePage, queuePages);
+        document.getElementById('queuePagerTop').innerHTML = queuePagerHtml;
+        document.getElementById('queuePagerBottom').innerHTML = queuePagerHtml;
+        document.getElementById('visibleJobsCount').innerText = queueTotal;
         if(filtered.length === 0) { container.innerHTML = `<div style="text-align:center; color:var(--text-muted); padding:20px;">No matching records within this timeline window.</div>`; return; }
 
         filtered.forEach(job => {
