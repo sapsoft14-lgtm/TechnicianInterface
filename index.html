@@ -704,7 +704,66 @@
         .ied-done { flex: none; background: #06d6a0; color: #04231a; border: none; border-radius: 24px; height: 46px; padding: 0 20px; font-weight: 800; font-size: 14px; cursor: pointer; }
         .ied-done:disabled { opacity: 0.6; cursor: default; }
     </style>
-</head>
+<style>
+#festivalArt{position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:9999}
+#festivalArt span{position:absolute;top:0;animation:festDrift 13s linear infinite;opacity:.68;font:18px system-ui;text-shadow:0 1px 3px #33415566}
+@keyframes festDrift{from{transform:translateY(-40px) rotate(-12deg)}to{transform:translateY(105vh) rotate(14deg)}}
+@media(prefers-reduced-motion:reduce){#festivalArt span{animation:none;top:8px}}
+@media print{#festivalArt{display:none}}
+.festChoice{display:flex;align-items:center;gap:10px;padding:10px;margin:8px 0;border:1px solid #94a3b866;border-radius:10px;font:600 14px system-ui;cursor:pointer}
+.festChoice input{width:19px!important;height:19px;accent-color:#0d9488}
+.phoneBad:invalid{outline:2px solid #dc2626}
+div:has(>#mobile.phoneBad:invalid)+.phoneNote,.phoneBad:invalid~.phoneNote{display:block}
+.phoneNote{display:none;color:#b91c1c;background:#fff1f2;font:600 12px system-ui;padding:4px;border-radius:4px}
+</style>
+<script>
+const sapFest = (()=>{
+ let key='',timer;
+ const dates=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Colombo',year:'numeric',month:'2-digit',day:'2-digit'});
+ function theme(y,d){
+  if(d>=1231||d<=103)return ['New Year','✦','🎆','✧'];
+  if(d>=1201&&d<=1230)return ['Christmas','❄','✧','❅'];
+  if(d===204)return ['Independence Day','🇱🇰','✦'];
+  if(d>=412&&d<=415)return ['Sinhala and Tamil New Year','☀️','🌺'];
+  // Annual Sri Lankan Poya calendar, MMDD
+  const [vesak,poson]=({2026:[501,629],2027:[519,618]})[y]||[];
+  if(d===vesak||d===vesak+1)return ['Vesak','🏮','✧'];
+  if(d===poson)return ['Poson','🪷','☸'];
+  return [];
+ }
+ function render(){
+  clearTimeout(timer);
+  document.getElementById('festivalArt')?.remove();
+  if(!key)return;
+  timer=setTimeout(render,60000-Date.now()%60000);
+  const p=Object.fromEntries(dates.formatToParts(new Date()).map(a=>[a.type,a.value]));
+  const [name,...icons]=theme(p.year,Number(p.month+p.day));
+  const enabled=document.getElementById('festEnabled').checked;
+  document.getElementById('festStatus').textContent=enabled?(name||'Automatic'):'Off';
+  if(!name||!enabled)return;
+  const layer=document.createElement('div');
+  layer.id='festivalArt';layer.setAttribute('aria-hidden','true');
+  const colors=name==='Christmas'?['#73b8df','#e6ad39','#b0d8fa']:['#da9430','#dc6657','#159c86'];
+  for(let i=0;i<14;i++){
+   const s=document.createElement('span');
+   s.textContent=icons[i%icons.length];
+   s.style.cssText='left:'+(1+i*7)+'%;color:'+colors[i%3]+';animation-duration:'+(12+i%5)+'s;animation-delay:-'+((i*7.37)%(12+i%5))+'s';
+   layer.append(s);
+  }
+  document.body.append(layer);
+ }
+ function login(user){
+  key=user?'sap.fest.Technician.'+String(user).trim().toLowerCase():'';
+  const box=document.getElementById('festEnabled');
+  box.checked=true;
+  try{box.checked=localStorage.getItem(key)!=='off'}catch{}
+  box.onchange=()=>{try{localStorage.setItem(key,box.checked?'on':'off')}catch{}render()};
+  render();
+ }
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)render()});
+ return {login,theme};
+})();
+</script></head>
 <body>
 
 <div class="theme-toggle-wrap" style="display:flex; gap:8px; align-items:center;">
@@ -937,6 +996,7 @@
 <div id="profileModal" class="lightbox-modal" style="align-items:flex-start; padding-top:6vh;" onclick="if(event.target===this) closeProfileModal()">
     <div class="profile-modal-card" onclick="event.stopPropagation()">
         <h2 style="display:flex; justify-content:space-between; align-items:center;">👤 Profile Settings <span style="cursor:pointer; font-size:20px; color:var(--text-muted);" onclick="closeProfileModal()">×</span></h2>
+        <label class="festChoice"><input id="festEnabled" type="checkbox">Seasonal effects <small id="festStatus"></small></label>
 
         <div class="profile-pic-row">
             <div class="profile-pic-preview" id="profilePicPreviewWrap">
@@ -1273,6 +1333,7 @@
 
         currentTechSessionName = techName; document.getElementById('loggedTechName').innerText = currentTechSessionName;
         currentTechSessionUsername = username || ""; currentProfilePicUrl = profilePicUrl || "";
+        sapFest.login(currentTechSessionUsername || currentTechSessionName);
         // Convenience: pre-fill the search box with the technician's own
         // name so it's ready to go without an extra click. This is a
         // display-only prefill — searchIsAutofilled keeps it from being
@@ -4138,6 +4199,7 @@ function iedInit() {
         if (typeof urgentTechReset === 'function') urgentTechReset();
         currentTechSessionName = "";
         currentTechSessionUsername = ""; currentProfilePicUrl = ""; globalProfilePicsCache = {}; selectedProfilePicBase64 = null;
+        sapFest.login('');
         localJobsMasterArray = [];
         allJobsCache = [];
         leaderboardCache = []; myStatsCache = null; kudosFeedCache = [];
